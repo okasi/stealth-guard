@@ -140,19 +140,6 @@ test("feature activation applies global and per-feature allowlists", () => {
   expect(isDomainAllowlisted("site.test", null)).toBe(false);
 });
 
-test("native User-Agent compatibility applies only to the intended domains and feature", () => {
-  const config = {
-    enabled: true,
-    useragent: { enabled: true, whitelist: "custom.test" },
-    language: { enabled: true, whitelist: "" },
-  };
-  expect(isFeatureActiveForHostname(config, "useragent", "github.com")).toBe(false);
-  expect(isFeatureActiveForHostname(config, "useragent", "www.linkedin.com")).toBe(false);
-  expect(isFeatureActiveForHostname(config, "useragent", "notgithub.com")).toBe(true);
-  expect(isFeatureActiveForHostname(config, "useragent", "custom.test")).toBe(false);
-  expect(isFeatureActiveForHostname(config, "language", "github.com")).toBe(true);
-});
-
 test("site compatibility markers keep adblock active", () => {
   const config = {
     enabled: true,

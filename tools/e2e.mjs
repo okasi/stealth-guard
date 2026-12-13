@@ -2193,51 +2193,6 @@ try {
   }
 }
 
-async function testNativeSignInUserAgent(browser) {
-  const config = structuredClone(DEFAULT_CONFIG);
-  config.language.preset = "ja-JP";
-  const context = await browser.newContext({ locale: "en-US" });
-  try {
-    await context.addInitScript({ content: protectionInitScript(config) });
-    await context.route(/^https:\/\/(github\.com|www\.linkedin\.com)\//, (route) =>
-      route.fulfill({
-        contentType: "text/html",
-        body: `<!doctype html><script>${protectionSources}</script>`,
-      }),
-    );
-    const page = await context.newPage();
-    for (const url of ["https://github.com/login", "https://www.linkedin.com/login"]) {
-      await page.goto(url);
-      await page.waitForFunction(() => navigator.language === "ja-JP");
-      const identity = await page.evaluate(async () => {
-        const url = URL.createObjectURL(new Blob(
-          ["postMessage(navigator.userAgent)"],
-          { type: "text/javascript" },
-        ));
-        const worker = new Worker(url);
-        try {
-          const workerUserAgent = await new Promise((resolve, reject) => {
-            worker.onmessage = (event) => resolve(event.data);
-            worker.onerror = reject;
-          });
-          return {
-            page: navigator.userAgent,
-            worker: workerUserAgent,
-            native: window.__sgNativeUserAgent,
-          };
-        } finally {
-          worker.terminate();
-          URL.revokeObjectURL(url);
-        }
-      });
-      assert.equal(identity.page, identity.native, url);
-      assert.equal(identity.worker, identity.native, url);
-    }
-  } finally {
-    await context.close();
-  }
-}
-
 async function testPayPalProtections(browser) {
   const config = structuredClone(DEFAULT_CONFIG);
   const context = await browser.newContext();
@@ -3730,7 +3685,6 @@ async function main() {
 
   try {
     await testConfigurationBootstrap(browser);
-    await testNativeSignInUserAgent(browser);
     await testPayPalProtections(browser);
     await testProtectionRuntime(browser, server.port);
     await testUrlBackedWorkerCompatibility(browser, server.port);

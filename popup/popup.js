@@ -386,7 +386,7 @@ function renderAllowlistHighlighting() {
         : featureConfig.whitelist;
     row.classList.toggle(
       "allowlisted-feature",
-      isFeatureAllowlisted(hostname, featureName, allowlist),
+      isDomainAllowlisted(hostname, allowlist || ""),
     );
   }
 }
