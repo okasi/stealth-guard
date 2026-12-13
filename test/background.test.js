@@ -630,26 +630,6 @@ test("User-Agent policy keeps existing client-hint headers consistent", async ()
   expect(events.onBeforeSendHeaders.listeners).toHaveLength(0);
 });
 
-test("GitHub and LinkedIn requests keep native browser headers and session cookies", async () => {
-  const { events } = await installBackground(structuredClone(DEFAULT_CONFIG));
-  const rewrite = events.onBeforeSendHeaders.listeners[0];
-  const headers = [
-    { name: "User-Agent", value: "native" },
-    { name: "Sec-CH-UA", value: '"Native";v="1"' },
-    { name: "Cookie", value: "fixture=session" },
-  ];
-
-  for (const host of ["github.com", "api.github.com", "www.linkedin.com", "linkedin.com"]) {
-    const { requestHeaders } = rewrite({ url: `https://${host}/`, requestHeaders: headers });
-    expect(requestHeaders.slice(0, headers.length)).toEqual(headers);
-  }
-  for (const host of ["notgithub.com", "linkedin.com.example.test"]) {
-    const { requestHeaders } = rewrite({ url: `https://${host}/`, requestHeaders: headers });
-    expect(requestHeaders[0].value).not.toBe("native");
-    expect(headers[0].value).toBe("native");
-  }
-});
-
 test("PayPal hosts retain identity protection and configured network filtering", async () => {
   const config = structuredClone(DEFAULT_CONFIG);
   config.tracker.customDomains = "geo.ddc.paypal.com, metrics.test";

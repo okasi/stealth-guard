@@ -138,11 +138,7 @@ function installMainWorldProtections(
         featureConfig &&
         featureConfig.enabled &&
         !isDomainAllowlisted(config.globalWhitelist || "") &&
-        !domainPatterns.isFeatureAllowlisted(
-          window.location.hostname,
-          featureName,
-          featureConfig.whitelist,
-        ),
+        !isDomainAllowlisted(featureConfig.whitelist || ""),
     );
   };
 
