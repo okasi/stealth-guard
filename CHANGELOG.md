@@ -28,6 +28,7 @@ All notable changes are documented here. This project follows [Semantic Versioni
 
 ### Changed
 
+- Reduced ad-blocker memory use and engine build time by sharing repeated rule options, indexing rules without copying them, and compiling URL patterns on first use.
 - Shared page/Worker WebGL noise and Worker bootstrap factories, descriptor
   patching, locale identity generation, and staged credential writes.
 - Compact runtime GPU assets omit 1.5 MB of unused capture data.

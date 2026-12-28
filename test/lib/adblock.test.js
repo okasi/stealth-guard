@@ -453,7 +453,11 @@ test("indexes wildcard domains, invalid runtime regexes, and cosmetic fallbacks"
     options: parseNetworkOptions(""),
   });
   const engine = createAdblockEngine(compiled);
-  expect(engine.block.fallback).toEqual([]);
+  const matchesInvalidRegex = () => shouldBlockRequest(
+    engine, { url: "https://cdn.test/[", type: "script" }, "site.test", "cdn.test",
+  );
+  expect(matchesInvalidRegex()).toBe(false);
+  expect(matchesInvalidRegex()).toBe(false);
   expect(getCosmeticSelectors(engine, "site.test", null)).toContain(
     "body > aside",
   );
@@ -490,4 +494,26 @@ test("indexes substring literals without losing URL matches or exceptions", () =
   expect(blocked("my-trusted-adserver-bundle.js")).toBe(false);
   expect(blocked("some-tracking-token/pixel.gif")).toBe(true);
   expect(blocked("adse-but-no-full-match.js")).toBe(false);
+});
+
+test("shares repeated rule options and compiles URL patterns on first use", () => {
+  const compiled = parseFilterList([
+    "/first-banner.js$script,third-party",
+    "/second-banner.js$script,third-party",
+    "||one.example^",
+    "0.0.0.0 two.example",
+  ].join("\n"));
+  const [first, second, domain, host] = compiled.network.block;
+  expect(second.options).toBe(first.options);
+  expect(host.options).toBe(domain.options);
+
+  const engine = createAdblockEngine(compiled);
+  expect(first.regex).toBeUndefined();
+  expect(shouldBlockRequest(
+    engine,
+    { url: "https://cdn.example/first-banner.js", type: "script" },
+    "site.test",
+    "cdn.example",
+  )).toBe(true);
+  expect(first.regex).toBeInstanceOf(RegExp);
 });
