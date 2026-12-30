@@ -219,6 +219,41 @@ test("matches R10 banner placement rules only on R10", () => {
   );
 });
 
+test("reuses bounded cosmetic scopes while honoring token order and exceptions", () => {
+  const engine = createAdblockEngine(parseFilterList([
+    "##aside",
+    "example.test##.local",
+    "example.test#@#.except",
+    "##.first",
+    "##.except",
+    "##.second",
+  ].join("\n")));
+  const first = getCosmeticSelectors(engine, "WWW.EXAMPLE.TEST", ["first", "FIRST", "except"]);
+  expect(first).toEqual(["aside", ".local", ".first"]);
+  first.reverse();
+  expect(getCosmeticSelectors(engine, "www.example.test", ["second", "first"])).toEqual([
+    "aside", ".local", ".second", ".first",
+  ]);
+  expect(getCosmeticSelectors(engine, "other.test", ["except"])).toEqual(["aside", ".except"]);
+  for (let index = 0; index < 25; index++) getCosmeticSelectors(engine, `host-${index}.test`);
+  expect(engine.cosmeticHostCache.size).toBe(24);
+  expect(getCosmeticSelectors(engine, "www.example.test", ["first"])).toEqual([
+    "aside", ".local", ".first",
+  ]);
+
+  const capped = createAdblockEngine(parseFilterList([
+    ...Array.from({ length: 5001 }, (_, index) => `example.test##.local-${index}`),
+    ...Array.from({ length: 5001 }, (_, index) => `##.slot[data-index="${index}"]`),
+  ].join("\n")));
+  const local = getCosmeticSelectors(capped, "example.test", ["slot"]);
+  expect(local).toHaveLength(5000);
+  expect(local.at(-1)).toBe(".local-4999");
+  expect(capped.cosmeticHostCache.has("example.test")).toBe(false);
+  const generic = getCosmeticSelectors(capped, "other.test", ["slot"]);
+  expect(generic).toHaveLength(5000);
+  expect(generic.at(-1)).toBe('.slot[data-index="4999"]');
+});
+
 test("merges filter lists larger than the JavaScript argument limit", () => {
   const compiled = parseFilterList("||large.example^");
   compiled.network.block = Array.from(
