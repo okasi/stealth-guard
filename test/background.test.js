@@ -39,6 +39,9 @@ async function installBackground(config = DEFAULT_CONFIG, behavior = {}) {
     ...(behavior.filterCache
       ? { "stealth-guard-filter-cache": structuredClone(behavior.filterCache) }
       : {}),
+    ...(behavior.filterFreshness
+      ? { "stealth-guard-filter-freshness": structuredClone(behavior.filterFreshness) }
+      : {}),
   };
   const state = {
     storageData,
@@ -867,8 +870,14 @@ test("background records identical refreshes and only rebuilds for changed lists
     success: true,
     updated: 1,
   });
-  expect(state.storageData["stealth-guard-filter-cache"].lists["refresh-test"].updatedAt)
-    .toBeGreaterThan(updatedAt);
+  const filterCache = state.storageData["stealth-guard-filter-cache"];
+  const filterFreshness = state.storageData["stealth-guard-filter-freshness"];
+  const checkedAt = filterFreshness["refresh-test"].checkedAt;
+  expect(filterCache.lists["refresh-test"].updatedAt).toBe(updatedAt);
+  expect(checkedAt).toBeGreaterThan(updatedAt);
+  const restarted = await installBackground(config, { filterCache, filterFreshness });
+  expect((await restarted.sendMessage({ type: "get-adblock-status" })).status.lists[0])
+    .toMatchObject({ updatedAt: checkedAt });
   expect(engine()).toBe(initialEngine);
   expect(events.onBeforeRequest.listeners).toEqual([listener]);
   expect(cosmeticUpdates()).toBe(initialUpdates);
@@ -880,6 +889,7 @@ test("background records identical refreshes and only rebuilds for changed lists
   });
   expect(engine()).not.toBe(initialEngine);
   expect(cosmeticUpdates()).toBe(initialUpdates + 1);
+  expect(state.storageData["stealth-guard-filter-freshness"]).toEqual({});
   expect(listener({
     tabId: tab.id,
     type: "script",

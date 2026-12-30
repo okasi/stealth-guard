@@ -28,6 +28,7 @@ All notable changes are documented here. This project follows [Semantic Versioni
 
 ### Changed
 
+- Stopped rewriting cached filter bodies when an entire refresh confirms the same content, while still saving the last successful check.
 - Reused parsed rules and the active index when a successful filter refresh downloads identical list content.
 - Reduced memory used by network filter indexes by storing individual rules directly when an index key has a single match.
 - Sped up loading large filter lists by reading them line by line and parsing plain domain blocks directly.
