@@ -10,6 +10,8 @@
 
   const appliedSelectors = new Set();
   const observedTokens = new Set();
+  const selectorValidationRoot = document.createDocumentFragment();
+  const tokenLimit = 3000;
   let requestTimer = null;
   let enhancementTimer = null;
   let youtubeEnhancements = false;
@@ -56,38 +58,40 @@
     }
   }
 
-  function addClassToken(token) {
-    if (
-      observedTokens.size < 3000 &&
-      typeof token === "string" &&
-      /^[a-z0-9_-]{1,128}$/i.test(token)
-    ) {
-      observedTokens.add(token);
+  function addElementTokens(element, seenClassAttributes) {
+    if (element.id) observedTokens.add(element.id);
+    if (observedTokens.size >= tokenLimit) return;
+    const classes = element.getAttribute("class");
+    if (!classes || seenClassAttributes.has(classes)) return;
+    seenClassAttributes.add(classes);
+    for (const className of element.classList) {
+      if (/^[a-z0-9_-]{1,128}$/i.test(className)) observedTokens.add(className);
+      if (observedTokens.size >= tokenLimit) break;
     }
   }
 
-  function addElementTokens(element) {
-    if (element.id && observedTokens.size < 3000) {
-      observedTokens.add(element.id);
+  function addTokensFromElement(element, scannedSubtrees, seenClassAttributes) {
+    if (!(element instanceof Element)) return;
+    // The parser and dynamic rendering often report both a parent and its
+    // descendants in the same mutation batch.
+    for (let ancestor = element; ancestor; ancestor = ancestor.parentElement) {
+      if (scannedSubtrees.has(ancestor)) {
+        scannedSubtrees.add(element);
+        return;
+      }
     }
-    for (const className of element.classList || []) addClassToken(className);
-  }
-
-  function addTokensFromElement(element) {
-    if (!(element instanceof Element)) return false;
-    const sizeBefore = observedTokens.size;
-    addElementTokens(element);
-    if (observedTokens.size >= 3000) return observedTokens.size !== sizeBefore;
+    scannedSubtrees.add(element);
+    addElementTokens(element, seenClassAttributes);
+    if (!element.firstElementChild || observedTokens.size >= tokenLimit) return;
     for (const child of element.querySelectorAll("[id], [class]")) {
-      if (observedTokens.size >= 3000) break;
-      addElementTokens(child);
+      addElementTokens(child, seenClassAttributes);
+      if (observedTokens.size >= tokenLimit) break;
     }
-    return observedTokens.size !== sizeBefore;
   }
 
   function isValidSelector(selector) {
     try {
-      document.querySelector(selector);
+      selectorValidationRoot.querySelector(selector);
       return true;
     } catch (error) {
       return false;
@@ -95,14 +99,14 @@
   }
 
   function applySelectors(selectors) {
-    const fresh = (selectors || []).filter(
-      (selector) =>
-        typeof selector === "string" &&
-        !appliedSelectors.has(selector) &&
-        isValidSelector(selector),
-    );
+    const fresh = [];
+    for (const selector of selectors || []) {
+      if (typeof selector === "string" && !appliedSelectors.has(selector) && isValidSelector(selector)) {
+        appliedSelectors.add(selector);
+        fresh.push(selector);
+      }
+    }
     if (!fresh.length) return;
-    for (const selector of fresh) appliedSelectors.add(selector);
     for (let index = 0; index < fresh.length; index += 250) {
       const style = document.createElement("style");
       style.dataset.stealthGuardAdblock = "";
@@ -320,21 +324,26 @@
     }
   }
 
-  addTokensFromElement(document.documentElement);
+  addTokensFromElement(document.documentElement, new Set(), new Set());
   requestCosmeticRules();
   observer = new MutationObserver((mutations) => {
-    let tokensChanged = false;
-    for (const mutation of mutations) {
-      if (mutation.type === "attributes") {
-        const sizeBefore = observedTokens.size;
-        addElementTokens(mutation.target);
-        tokensChanged = observedTokens.size !== sizeBefore || tokensChanged;
-      }
-      for (const node of mutation.addedNodes) {
-        tokensChanged = addTokensFromElement(node) || tokensChanged;
+    const sizeBefore = observedTokens.size;
+    if (sizeBefore < tokenLimit) {
+      const scannedSubtrees = new Set();
+      const seenClassAttributes = new Set();
+      for (const mutation of mutations) {
+        if (observedTokens.size >= tokenLimit) break;
+        if (mutation.type === "attributes") {
+          addElementTokens(mutation.target, seenClassAttributes);
+          continue;
+        }
+        for (const node of mutation.addedNodes) {
+          if (observedTokens.size >= tokenLimit) break;
+          addTokensFromElement(node, scannedSubtrees, seenClassAttributes);
+        }
       }
     }
-    if (tokensChanged) scheduleRuleRequest();
+    if (observedTokens.size !== sizeBefore) scheduleRuleRequest();
     scheduleYouTubeEnhancements();
   });
   if (active) observer.observe(document, {

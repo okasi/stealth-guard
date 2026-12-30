@@ -2747,7 +2747,7 @@ async function testCosmeticFilteringAndElementPicker(browser, port) {
           callback({
             success: true,
             enabled: true,
-            selectors: [".ad-banner"],
+            selectors: [".ad-banner", ".invalid[", ".nested-banner"],
             youtubeEnhancements: false,
           });
           return;
@@ -2790,6 +2790,26 @@ async function testCosmeticFilteringAndElementPicker(browser, port) {
   await page.waitForFunction(
     () => getComputedStyle(document.querySelector(".ad-banner")).display === "none",
   );
+  await page.evaluate(() => {
+    const querySelectorAll = Element.prototype.querySelectorAll;
+    window.__cosmeticSubtreeScans = 0;
+    Element.prototype.querySelectorAll = function (selector) {
+      if (selector === "[id], [class]") window.__cosmeticSubtreeScans++;
+      return querySelectorAll.call(this, selector);
+    };
+    const parent = document.body.appendChild(document.createElement("section"));
+    const child = parent.appendChild(document.createElement("article"));
+    const banner = child.appendChild(document.createElement("div"));
+    banner.id = "nested-banner-id";
+    banner.className = "nested-banner";
+  });
+  await page.waitForFunction(() => window.__adblockMessages.some(
+    (message) => message.type === "get-cosmetic-rules" &&
+      message.tokens.includes("nested-banner") &&
+      message.tokens.includes("nested-banner-id"),
+  ));
+  assert.equal(await page.evaluate(() => window.__cosmeticSubtreeScans), 1);
+  assert.equal(await page.locator(".nested-banner").evaluate((element) => getComputedStyle(element).display), "none");
   await page.evaluate(() => {
     for (const listener of window.__sgRuntimeListeners) {
       listener({ type: "start-element-picker" }, {}, () => {});

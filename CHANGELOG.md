@@ -28,6 +28,7 @@ All notable changes are documented here. This project follows [Semantic Versioni
 
 ### Changed
 
+- Reduced cosmetic filtering work on the page thread by scanning overlapping mutations once per batch and validating selectors on a detached fragment.
 - Sped up network ad blocking by indexing longer URL fragments and stopping the search as soon as rule precedence determines the result.
 - Reduced ad-blocker memory use and engine build time by sharing repeated rule options, indexing rules without copying them, and compiling URL patterns on first use.
 - Shared page/Worker WebGL noise and Worker bootstrap factories, descriptor
