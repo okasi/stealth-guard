@@ -501,6 +501,7 @@ test("indexes substring literals without losing URL matches or exceptions", () =
   expect(blocked("some-tracking-token/pixel.gif")).toBe(true);
   expect(blocked("adse-but-no-full-match.js")).toBe(false);
   expect(blocked("my-long-tracking-name-bundle.js")).toBe(true);
+  expect(blocked("long-unrelated/".repeat(24) + "bundle.js")).toBe(false);
   expect(blocked("my-trusted-long-tracking-name-bundle.js")).toBe(false);
   expect(blocked("my-forced-long-tracking-name-bundle.js")).toBe(true);
 });
@@ -525,4 +526,33 @@ test("shares repeated rule options and compiles URL patterns on first use", () =
     "cdn.example",
   )).toBe(true);
   expect(first.regex).toBeInstanceOf(RegExp);
+});
+
+test("narrows fallback rules by page domain and request type", () => {
+  const compiled = parseFilterList([
+    "/banner/$script,domain=example.org|other.org|~private.example.org",
+    "/dialog/$image",
+    "/sticky/$script,domain=example.*|exact.net,important",
+    "@@/sticky/$domain=example.org",
+    "@@/banner/$domain=other.org",
+  ].join("\n"));
+  const [banner, dialog, sticky] = compiled.network.block;
+  const engine = createAdblockEngine(compiled);
+  const blocked = (path, type, page) => shouldBlockRequest(
+    engine, { url: `https://cdn.test/${path}`, type }, page, "cdn.test",
+  );
+  expect(blocked("banner", "script", "unrelated.test")).toBe(false);
+  expect(blocked("dialog", "script", "unrelated.test")).toBe(false);
+  expect(banner.regex).toBeUndefined();
+  expect(dialog.regex).toBeUndefined();
+  expect(sticky.regex).toBeUndefined();
+
+  expect(blocked("banner", "script", "www.example.org")).toBe(true);
+  expect(blocked("banner-preview", "script", "www.example.org")).toBe(true);
+  expect(blocked("banner", "script", "private.example.org")).toBe(false);
+  expect(blocked("banner", "script", "other.org")).toBe(false);
+  expect(blocked("dialog", "image", "example.org")).toBe(true);
+  expect(blocked("sticky", "script", "example.org")).toBe(true);
+  expect(blocked("sticky", "script", "exact.net")).toBe(true);
+  expect(blocked("sticky", "image", "example.org")).toBe(false);
 });
