@@ -28,6 +28,7 @@ All notable changes are documented here. This project follows [Semantic Versioni
 
 ### Changed
 
+- Reused the ad-block index and active request listener across settings changes that leave the rule sources unchanged.
 - Reduced request-matching overhead by checking long URL fragments only at relevant prefixes and indexing fallback rules by page domain or request type.
 - Reduced cosmetic filtering work on the page thread by scanning overlapping mutations once per batch and validating selectors on a detached fragment.
 - Sped up network ad blocking by indexing longer URL fragments and stopping the search as soon as rule precedence determines the result.

@@ -425,7 +425,7 @@ async function installBackground(config = DEFAULT_CONFIG, behavior = {}) {
     });
   }
 
-  return { chrome, events, sendMessage, state, tab };
+  return { chrome, context, events, sendMessage, state, tab };
 }
 
 test("background initializes policies and applies config changes atomically", async () => {
@@ -779,6 +779,65 @@ test("background blocks configured third-party trackers and reports identity dia
     await sendMessage({ type: "update-config", config: current }),
   ).toEqual({ success: true });
   expect(events.onBeforeRequest.listeners).toHaveLength(0);
+});
+
+test("background reuses the filter index when only tracker policy changes", async () => {
+  const config = structuredClone(DEFAULT_CONFIG);
+  config.tracker.autoUpdate = false;
+  config.tracker.useBuiltIn = false;
+  config.tracker.filterLists = [
+    { id: "benchmark", url: "https://filters.test/list.txt", enabled: true },
+  ];
+  const { context, events, sendMessage, tab } = await installBackground(config, {
+    filterCache: {
+      version: 2,
+      lists: {
+        benchmark: {
+          url: "https://filters.test/list.txt",
+          text: "||cached-tracker.test^",
+        },
+      },
+    },
+    filterText: "||updated-tracker.test^",
+  });
+  const engine = () => vm.runInContext("adblockEngine", context);
+  const initialEngine = engine();
+  const listener = events.onBeforeRequest.listeners[0];
+  const request = (hostname) => ({
+    tabId: tab.id,
+    type: "script",
+    url: `https://${hostname}/script.js`,
+    initiator: tab.url,
+  });
+  expect(listener(request("cached-tracker.test"))).toEqual({ cancel: true });
+
+  await sendMessage({ type: "add-to-whitelist", domain: "example.com" });
+  expect(engine()).toBe(initialEngine);
+  expect(events.onBeforeRequest.listeners).toEqual([listener]);
+  expect(listener(request("cached-tracker.test"))).toEqual({});
+  await sendMessage({ type: "remove-from-whitelist", domain: "example.com" });
+  expect(listener(request("cached-tracker.test"))).toEqual({ cancel: true });
+
+  const savedConfig = (await sendMessage({ type: "get-config" })).config;
+  savedConfig.tracker.enabled = false;
+  await sendMessage({ type: "update-config", config: savedConfig });
+  expect(events.onBeforeRequest.listeners).toHaveLength(0);
+  savedConfig.tracker.enabled = true;
+  await sendMessage({ type: "update-config", config: savedConfig });
+  expect(engine()).toBe(initialEngine);
+
+  savedConfig.tracker.customFilters = "||local-tracker.test^";
+  await sendMessage({ type: "update-config", config: savedConfig });
+  const afterLocalEdit = engine();
+  expect(afterLocalEdit).not.toBe(initialEngine);
+  expect(events.onBeforeRequest.listeners[0](request("local-tracker.test"))).toEqual({ cancel: true });
+
+  await sendMessage({ type: "update-adblock-filters" });
+  expect(engine()).not.toBe(afterLocalEdit);
+  const updatedListener = events.onBeforeRequest.listeners[0];
+  expect(updatedListener(request("cached-tracker.test"))).toEqual({});
+  expect(updatedListener(request("updated-tracker.test"))).toEqual({ cancel: true });
+  expect(updatedListener(request("local-tracker.test"))).toEqual({ cancel: true });
 });
 
 test("background coalesces badge updates and cancels pending flushes on navigation", async () => {

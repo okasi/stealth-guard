@@ -30,9 +30,11 @@ const PROXY_HISTORY_STATES = new Set([
 let proxyConnectionHistory = [];
 let proxyHistoryInitialized = false;
 let trackerListener = null;
+let trackerPolicyConfig = null;
 let adblockCache = { version: ADBLOCK_CACHE_VERSION, lists: {} };
 const adblockCompiledById = new Map();
 let adblockEngine = createAdblockEngine(createEmptyCompiledRules());
+let adblockEngineSources = null;
 let adblockUpdatePromise = null;
 let curlProfileCatalog = normalizeCurlProfileCatalog(null);
 let curlProfileUpdatePromise = null;
@@ -944,7 +946,7 @@ function createLocalAdblockRules(config) {
   return sources;
 }
 
-function rebuildAdblockEngine(config) {
+function updateAdblockEngine(config) {
   const subscriptions = normalizeFilterSubscriptions(config.tracker.filterLists);
   const subscriptionIds = new Set(
     subscriptions.map((subscription) => subscription.id),
@@ -966,9 +968,21 @@ function rebuildAdblockEngine(config) {
       compiled.push(adblockCompiledById.get(subscription.id));
     }
   }
-  compiled.push(...createLocalAdblockRules(config));
-  const merged = mergeCompiledRules(compiled);
+  const { useBuiltIn, customDomains, customFilters } = config.tracker;
+  const previous = adblockEngineSources;
+  if (
+    previous &&
+    previous.useBuiltIn === useBuiltIn &&
+    previous.customDomains === customDomains &&
+    previous.customFilters === customFilters &&
+    previous.subscriptions.length === compiled.length &&
+    compiled.every((source, index) => source === previous.subscriptions[index])
+  ) {
+    return;
+  }
+  const merged = mergeCompiledRules([...compiled, ...createLocalAdblockRules(config)]);
   adblockEngine = createAdblockEngine(merged);
+  adblockEngineSources = { useBuiltIn, customDomains, customFilters, subscriptions: compiled };
   adblockStatus = {
     ...adblockStatus,
     networkRules: merged.stats.network,
@@ -1157,7 +1171,7 @@ function refreshAdblockFilters(configOverride, force = false) {
           adblockCompiledById.set(subscription.id, compiled);
           adblockCache.lists[subscription.id] = { ...entry, stats: compiled.stats };
         }
-        rebuildAdblockEngine(effectiveConfig);
+        updateAdblockEngine(effectiveConfig);
         applyTrackerBlocking(effectiveConfig, { rebuild: false });
         await broadcastCosmeticRulesUpdated();
       }
@@ -1183,28 +1197,28 @@ function refreshAdblockFilters(configOverride, force = false) {
 }
 
 function applyTrackerBlocking(config, { rebuild = true } = {}) {
-  if (trackerListener) {
-    chrome.webRequest.onBeforeRequest.removeListener(trackerListener);
-    trackerListener = null;
-  }
-
-  if (!config.enabled || !config.tracker.enabled) {
-    return;
-  }
-  if (!chrome.webRequest.onBeforeRequest) {
-    throw new Error("Tracker blocking is unavailable in this browser");
-  }
-
-  if (rebuild) {
-    rebuildAdblockEngine(config);
+  const enabled = config.enabled && config.tracker.enabled;
+  if (enabled) {
+    if (!chrome.webRequest.onBeforeRequest) {
+      throw new Error("Tracker blocking is unavailable in this browser");
+    }
+    if (rebuild) updateAdblockEngine(config);
   }
   // Compatibility exceptions are network rules too, but they do not require
   // a blocking listener when no block rules are active.
-  if (!adblockEngine.compiled.network.block.length) {
+  if (!enabled || !adblockEngine.compiled.network.block.length) {
+    if (trackerListener) {
+      chrome.webRequest.onBeforeRequest.removeListener(trackerListener);
+      trackerListener = null;
+    }
+    trackerPolicyConfig = null;
     return;
   }
 
-  trackerListener = function (details) {
+  trackerPolicyConfig = config;
+  if (trackerListener) return;
+
+  const listener = function (details) {
     // The extension-origin check needs no URL parsing, so it runs before the
     // hostname extraction below.
     if (isExtensionInitiatedRequest(details)) {
@@ -1220,7 +1234,7 @@ function applyTrackerBlocking(config, { rebuild = true } = {}) {
         : getRequestContextHostname(details);
     if (
       !pageHostname ||
-      !isAdblockFeatureActiveForHostname(config, pageHostname) ||
+      !isAdblockFeatureActiveForHostname(trackerPolicyConfig, pageHostname) ||
       !shouldBlockRequest(
         adblockEngine,
         details,
@@ -1236,7 +1250,7 @@ function applyTrackerBlocking(config, { rebuild = true } = {}) {
   };
 
   chrome.webRequest.onBeforeRequest.addListener(
-    trackerListener,
+    listener,
     {
       urls: ["<all_urls>"],
       types: [
@@ -1256,6 +1270,7 @@ function applyTrackerBlocking(config, { rebuild = true } = {}) {
     },
     ["blocking"],
   );
+  trackerListener = listener;
 }
 
 async function broadcastCosmeticRulesUpdated() {
