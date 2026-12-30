@@ -479,8 +479,13 @@ test("indexes substring literals without losing URL matches or exceptions", () =
   const engine = createAdblockEngine(parseFilterList([
     "adserver$script",
     "adserver$xmlhttprequest",
+    "@@safe$script",
     "@@trusted-adserver$script",
     "tracking*pixel$script",
+    "long-tracking-name$script",
+    "@@trusted-long-tracking-name$script",
+    "forced-long-tracking-name$script,important",
+    "@@forced-long-tracking-name$script",
     "||ads.example^$image",
     "||ads.example^$script",
     "##.slot.banner",
@@ -491,9 +496,13 @@ test("indexes substring literals without losing URL matches or exceptions", () =
   );
   expect(blocked("my-adserver-bundle.js")).toBe(true);
   expect(blocked("my-adserver-bundle.js", "xmlhttprequest")).toBe(true);
+  expect(blocked("safe-adserver-bundle.js")).toBe(false);
   expect(blocked("my-trusted-adserver-bundle.js")).toBe(false);
   expect(blocked("some-tracking-token/pixel.gif")).toBe(true);
   expect(blocked("adse-but-no-full-match.js")).toBe(false);
+  expect(blocked("my-long-tracking-name-bundle.js")).toBe(true);
+  expect(blocked("my-trusted-long-tracking-name-bundle.js")).toBe(false);
+  expect(blocked("my-forced-long-tracking-name-bundle.js")).toBe(true);
 });
 
 test("shares repeated rule options and compiles URL patterns on first use", () => {
