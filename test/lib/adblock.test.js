@@ -295,6 +295,39 @@ test("rejects malformed network, cosmetic, hosts, and extended rules", () => {
   expect(parseFilterList(null)).toEqual(expect.objectContaining({ version: 2 }));
 });
 
+test("parses plain domains alongside scoped, extended, and URL rules", () => {
+  const compiled = parseFilterList([
+    "! comment",
+    "  ||.UPPER.example.^  ",
+    "||bare.example",
+    "||end.example|",
+    "@@||except.example^",
+    "||cdn.example/banner.js^",
+    "||scoped.example^$script",
+    "||invalid.example^$unknown-option",
+    "/ad?$script",
+    "##.banner",
+  ].join("\r\n"));
+  expect(compiled.network.block.map(({ kind, pattern }) => [kind, pattern])).toEqual([
+    ["domain", "upper.example"],
+    ["domain", "bare.example"],
+    ["domain", "end.example"],
+    ["url", "||cdn.example/banner.js^"],
+    ["domain", "scoped.example"],
+    ["url", "/ad?"],
+  ]);
+  expect(compiled.network.block[4].options.types).toEqual(["script"]);
+  expect(compiled.network.allow[0].pattern).toBe("except.example");
+  expect(compiled.stats).toEqual({ network: 7, cosmetic: 1, ignored: 1 });
+  const engine = createAdblockEngine(compiled);
+  expect(shouldBlockRequest(
+    engine, { url: "https://cdn.test/ad?x=y", type: "script" }, "site.test", "cdn.test",
+  )).toBe(true);
+  expect(shouldBlockRequest(
+    engine, { url: "https://cdn.test/ad?x=y", type: "image" }, "site.test", "cdn.test",
+  )).toBe(false);
+});
+
 test("malformed scopes never become global blocking rules", () => {
   const rules = [
     "/index.js$domain=bad/host", "/index.js$domain=", "/index.js$from=~bad/host",
@@ -458,6 +491,17 @@ test("indexes wildcard domains, invalid runtime regexes, and cosmetic fallbacks"
   );
   expect(matchesInvalidRegex()).toBe(false);
   expect(matchesInvalidRegex()).toBe(false);
+  compiled.network.block.push({
+    allow: false,
+    kind: "regex",
+    pattern: "flagged",
+    flags: "i",
+    options: parseNetworkOptions("match-case"),
+  });
+  expect(shouldBlockRequest(
+    createAdblockEngine(compiled),
+    { url: "https://cdn.test/FLAGGED", type: "script" }, "site.test", "cdn.test",
+  )).toBe(true);
   expect(getCosmeticSelectors(engine, "site.test", null)).toContain(
     "body > aside",
   );
