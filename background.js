@@ -978,7 +978,7 @@ function updateAdblockEngine(config) {
     previous.subscriptions.length === compiled.length &&
     compiled.every((source, index) => source === previous.subscriptions[index])
   ) {
-    return;
+    return false;
   }
   const merged = mergeCompiledRules([...compiled, ...createLocalAdblockRules(config)]);
   adblockEngine = createAdblockEngine(merged);
@@ -988,6 +988,7 @@ function updateAdblockEngine(config) {
     networkRules: merged.stats.network,
     cosmeticRules: merged.stats.cosmetic,
   };
+  return true;
 }
 
 function getOldestEnabledFilterUpdate(config) {
@@ -1074,16 +1075,11 @@ async function downloadFilterSubscription(subscription) {
       if (text.length > MAX_FILTER_TEXT_LENGTH) {
         throw new Error("Filter list exceeds the 16 MB safety limit");
       }
-      const compiled = parseFilterList(text);
-      if (compiled.stats.network + compiled.stats.cosmetic === 0) {
-        throw new Error("Filter list contained no supported rules");
-      }
       return {
         name: subscription.name,
         url: subscription.url,
         updatedAt: Date.now(),
         text,
-        compiled,
       };
     },
   );
@@ -1118,20 +1114,43 @@ function refreshAdblockFilters(configOverride, force = false) {
         Date.now() - Number(cached.updatedAt || 0) >= maxAge
       );
     });
+    // Refreshes are serialized, so one persisted snapshot can be used both to
+    // compare downloaded bodies and to retain older lists during the commit.
+    let persistentListsPromise;
+    function readPersistentLists() {
+      persistentListsPromise ??= storage.read(ADBLOCK_CACHE_KEY).then((stored) => {
+        const previous = stored[ADBLOCK_CACHE_KEY];
+        return previous?.version === ADBLOCK_CACHE_VERSION
+          ? previous.lists || {}
+          : {};
+      });
+      return persistentListsPromise;
+    }
     const downloads = await mapWithConcurrency(
       pendingSubscriptions,
       MAX_CONCURRENT_DOWNLOADS,
       async (subscription) => {
         try {
-          return {
-            subscription,
-            downloaded: await downloadFilterSubscription(subscription),
-          };
+          const downloaded = await downloadFilterSubscription(subscription);
+          const previous = (await readPersistentLists())[subscription.id];
+          const cached = adblockCache.lists[subscription.id];
+          const unchanged =
+            previous?.url === downloaded.url &&
+            cached?.url === downloaded.url &&
+            cached.updatedAt === (Number(previous.updatedAt) || 0) &&
+            previous.text === downloaded.text;
+          const compiled = (unchanged && adblockCompiledById.get(subscription.id)) ||
+            parseFilterList(downloaded.text);
+          if (compiled.stats.network + compiled.stats.cosmetic === 0) {
+            throw new Error("Filter list contained no supported rules");
+          }
+          return { subscription, downloaded: { ...downloaded, compiled } };
         } catch (error) {
           return { subscription, error };
         }
       },
     );
+    const persistentLists = await persistentListsPromise;
     return enqueueConfigMutation(async () => {
       // Downloads can finish after a settings change. Commit against the
       // current configuration so disabled filters stay disabled.
@@ -1152,11 +1171,6 @@ function refreshAdblockFilters(configOverride, force = false) {
         }
       }
       if (updated) {
-        const stored = await storage.read(ADBLOCK_CACHE_KEY);
-        const previous = stored[ADBLOCK_CACHE_KEY];
-        const persistentLists = previous?.version === ADBLOCK_CACHE_VERSION
-          ? previous.lists || {}
-          : {};
         const lists = {};
         for (const subscription of subscriptions) {
           const entry = persistentUpdates[subscription.id] || persistentLists[subscription.id];
@@ -1171,9 +1185,10 @@ function refreshAdblockFilters(configOverride, force = false) {
           adblockCompiledById.set(subscription.id, compiled);
           adblockCache.lists[subscription.id] = { ...entry, stats: compiled.stats };
         }
-        updateAdblockEngine(effectiveConfig);
-        applyTrackerBlocking(effectiveConfig, { rebuild: false });
-        await broadcastCosmeticRulesUpdated();
+        if (updateAdblockEngine(effectiveConfig)) {
+          applyTrackerBlocking(effectiveConfig, { rebuild: false });
+          await broadcastCosmeticRulesUpdated();
+        }
       }
       adblockStatus = {
         ...adblockStatus,

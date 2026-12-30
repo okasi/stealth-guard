@@ -840,6 +840,54 @@ test("background reuses the filter index when only tracker policy changes", asyn
   expect(updatedListener(request("local-tracker.test"))).toEqual({ cancel: true });
 });
 
+test("background records identical refreshes and only rebuilds for changed lists", async () => {
+  const config = structuredClone(DEFAULT_CONFIG);
+  config.tracker.autoUpdate = false;
+  config.tracker.useBuiltIn = false;
+  const url = "https://filters.test/list.txt";
+  config.tracker.filterLists = [{ id: "refresh-test", url, enabled: true }];
+  const updatedAt = Date.now() - 24 * 60 * 60 * 1000;
+  let text = "||cached-tracker.test^\n##.cached-ad";
+  const { context, events, sendMessage, state, tab } = await installBackground(config, {
+    filterCache: {
+      version: 2,
+      lists: { "refresh-test": { url, text, updatedAt } },
+    },
+    fetch: async (target) => target === url ? new Response(text) : null,
+  });
+  const engine = () => vm.runInContext("adblockEngine", context);
+  const initialEngine = engine();
+  const listener = events.onBeforeRequest.listeners[0];
+  const cosmeticUpdates = () => state.broadcasts.filter(
+    ({ message }) => message.type === "adblock-rules-updated",
+  ).length;
+  const initialUpdates = cosmeticUpdates();
+
+  expect(await sendMessage({ type: "update-adblock-filters" })).toMatchObject({
+    success: true,
+    updated: 1,
+  });
+  expect(state.storageData["stealth-guard-filter-cache"].lists["refresh-test"].updatedAt)
+    .toBeGreaterThan(updatedAt);
+  expect(engine()).toBe(initialEngine);
+  expect(events.onBeforeRequest.listeners).toEqual([listener]);
+  expect(cosmeticUpdates()).toBe(initialUpdates);
+
+  text = "||new-tracker.test^\n##.new-ad";
+  expect(await sendMessage({ type: "update-adblock-filters" })).toMatchObject({
+    success: true,
+    updated: 1,
+  });
+  expect(engine()).not.toBe(initialEngine);
+  expect(cosmeticUpdates()).toBe(initialUpdates + 1);
+  expect(listener({
+    tabId: tab.id,
+    type: "script",
+    url: "https://new-tracker.test/script.js",
+    initiator: tab.url,
+  })).toEqual({ cancel: true });
+});
+
 test("background coalesces badge updates and cancels pending flushes on navigation", async () => {
   const config = structuredClone(DEFAULT_CONFIG);
   config.tracker.enabled = true;
