@@ -28,6 +28,7 @@ All notable changes are documented here. This project follows [Semantic Versioni
 
 ### Changed
 
+- Reduced memory used by network filter indexes by storing individual rules directly when an index key has a single match.
 - Sped up loading large filter lists by reading them line by line and parsing plain domain blocks directly.
 - Reused the ad-block index and active request listener across settings changes that leave the rule sources unchanged.
 - Reduced request-matching overhead by checking long URL fragments only at relevant prefixes and indexing fallback rules by page domain or request type.
