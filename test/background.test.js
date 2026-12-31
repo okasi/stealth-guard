@@ -940,6 +940,23 @@ test("background coalesces badge updates and cancels pending flushes on navigati
   expect(state.badgeTexts.at(-1)).toEqual({ tabId: tab.id, text: "0" });
 });
 
+test("Kjell keeps consent controls while unrelated cosmetic rules still apply", async () => {
+  const config = structuredClone(DEFAULT_CONFIG);
+  config.tracker.customFilters = "###cookie-message\n##.generic-ad";
+  const { sendMessage, tab } = await installBackground(config);
+  async function selectors(hostname) {
+    const response = await sendMessage(
+      { type: "get-cosmetic-rules", hostname, tokens: ["cookie-message", "generic-ad"] },
+      { tab: { ...tab, url: `https://${hostname}/` } },
+    );
+    return response.selectors;
+  }
+  const kjell = await selectors("www.kjell.com");
+  expect(kjell).toContain(".generic-ad");
+  expect(kjell).not.toContain("#cookie-message");
+  expect(await selectors("example.com")).toContain("#cookie-message");
+});
+
 test("background downloads filter subscriptions and serves cosmetic and user rules", async () => {
   const config = structuredClone(DEFAULT_CONFIG);
   config.tracker.filterLists = [

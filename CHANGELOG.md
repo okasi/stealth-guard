@@ -82,6 +82,8 @@ All notable changes are documented here. This project follows [Semantic Versioni
 
 ### Fixed
 
+- Keep cookie choices visible on www.kjell.com so the consent overlay can be dismissed.
+
 - Update test dependencies to patched Vitest 4.1.11 and source-map-js 1.2.2 so the CI dependency audit passes.
 
 - Preserve native inline Workers in opaque-origin sandboxes so ChatGPT reply rendering does not fail when its Content Security Policy blocks bootstrap imports.
